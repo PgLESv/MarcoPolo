@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Configurar | Pinger</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<style>
+  section { margin-bottom: 2.75rem; }
+  section > p { margin: .15rem 0 1rem; color: var(--soft); max-width: 70ch; }
+  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem; flex: 1; }
+  .row { display: flex; gap: 1rem; align-items: end; background: var(--sheet); border-left: 6px solid var(--calm); padding: 1rem; margin-bottom: .5rem; }
+  label { display: block; font-weight: 600; }
+  label small { display: block; font-weight: 400; color: var(--soft); }
+  input, select, button { font: inherit; border-radius: 4px; padding: .5rem .7rem; min-height: 2.75rem; }
+  input, select { width: 100%; margin-top: .25rem; border: 1px solid var(--soft); background: var(--sheet); color: var(--ink); }
+  button { border: 1px solid var(--soft); background: none; color: var(--ink); cursor: pointer; }
+  button.save { background: var(--calm); border-color: var(--calm); color: #fff; font-weight: 600; padding-inline: 1.5rem; }
+  .actions { position: sticky; bottom: 0; background: var(--paper); border-top: 1px solid var(--line); padding: 1rem 0; display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+  #message.error { color: var(--bad); font-weight: 600; }
+  @media (max-width: 40rem) { .row { flex-direction: column; align-items: stretch; } }
+</style>
+</head>
+<body>
+<header class="band calm">
+  <div class="wrap">
+    <nav><span>Pinger</span><a href="/">Ver status</a></nav>
+    <h1 id="title">Configurar</h1>
+  </div>
+</header>
+<main class="wrap">
+<form id="form" novalidate>
+  <section>
+    <h2>Este servidor</h2>
+    <p>O token precisa ser igual em todos os servidores. Mudanças de IP e porta só valem depois de reiniciar o Pinger.</p>
+    <div class="fields" id="basic"></div>
+  </section>
+  <section>
+    <h2>Outros servidores</h2>
+    <p>Cada um recebe os dados deste e avisa se ele cair. Cadastre este servidor lá também, com o mesmo nome usado aqui.</p>
+    <div id="peers"></div>
+    <button type="button" data-add="peers">Adicionar servidor</button>
+  </section>
+  <section>
+    <h2>O que checar aqui</h2>
+    <p>Containers, programas e conexões deste servidor. Uma queda é avisada depois de duas falhas seguidas.</p>
+    <div id="checks"></div>
+    <button type="button" data-add="checks">Adicionar checagem</button>
+  </section>
+  <section>
+    <h2>Onde avisar</h2>
+    <p>Se dois servidores usam o mesmo destino, só um deles posta cada aviso.</p>
+    <div id="notify"></div>
+    <button type="button" data-add="notify">Adicionar destino</button>
+  </section>
+  <div class="actions"><button class="save">Salvar</button><span id="message" role="status"></span></div>
+</form>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+// [campo, rótulo, dica, tipo]
+const BASIC = [
+  ["name", "Nome", "Como os outros o identificam"],
+  ["listen", "IP de escuta", "Vazio usa o IP do Tailscale"],
+  ["port", "Porta", "", "number"],
+  ["interval", "Intervalo (segundos)", "Entre uma checagem e outra", "number"],
+  ["timeout", "Tempo limite (segundos)", "Silêncio até considerar que caiu", "number"],
+  ["token", "Token da rede", "Igual em todos os servidores", "password"],
+  ["password", "Senha desta página", "", "password"],
+];
+const PEER = [["name", "Nome", "Igual ao configurado lá"], ["url", "Endereço", "http://100.x.y.z:8765"]];
+const target = hint => [["name", "Nome", "Vazio usa o alvo"], ["target", "Alvo", hint]];
+const TYPES = {
+  checks: {
+    docker: ["Container Docker", target("Nome do container, ou * para todos")],
+    systemd: ["Serviço systemd", target("Exemplo: nginx.service")],
+    process: ["Programa", target("Nome do processo ou do script")],
+    http: ["Página ou API", target("https://exemplo.com/saude")],
+    tcp: ["Conexão TCP", target("Exemplo: 1.1.1.1:443")],
+  },
+  notify: {
+    discord: ["Discord", [["url", "URL do webhook", "Canal > Integrações > Webhooks", "password"]]],
+    email: ["Email", [["host", "Servidor SMTP", "smtp.exemplo.com"], ["port", "Porta", "587 ou 465", "number"],
+      ["user", "Usuário", ""], ["password", "Senha", "", "password"], ["from", "De", ""], ["to", "Para", "Separe vários com vírgula"]]],
+    webhook: ["Webhook", [["url", "URL", "Recebe um POST em JSON", "password"]]],
+  },
+};
+
+function field([key, name, hint, type = "text"], value) {
+  const label = document.createElement("label");
+  const input = document.createElement("input");
+  Object.assign(input, {type, value: value ?? "", autocomplete: type === "password" ? "new-password" : "off"});
+  input.dataset.key = key;
+  // Segredos aparecem enquanto o campo está em foco, para poder conferir e copiar.
+  if (type === "password") {
+    input.onfocus = () => input.type = "text";
+    input.onblur = () => input.type = "password";
+  }
+  label.append(name);
+  if (hint) label.append(Object.assign(document.createElement("small"), {textContent: hint}));
+  label.append(input);
+  return label;
+}
+
+function addRow(group, data = {}) {
+  const row = document.createElement("div");
+  row.className = "row";
+  const fields = document.createElement("div");
+  fields.className = "fields";
+  const types = TYPES[group];
+  if (types) {
+    const label = document.createElement("label");
+    const select = document.createElement("select");
+    select.dataset.key = "type";
+    for (const [value, [name]] of Object.entries(types)) select.add(new Option(name, value));
+    select.value = data.type || Object.keys(types)[0];
+    label.append("Tipo", select);
+    const draw = values => fields.replaceChildren(label, ...types[select.value][1].map(f => field(f, values[f[0]])));
+    select.onchange = () => { draw(read(fields)); select.focus(); };
+    draw(data);
+  } else {
+    fields.append(...PEER.map(f => field(f, data[f[0]])));
+  }
+  const remove = Object.assign(document.createElement("button"), {type: "button", textContent: "Remover"});
+  remove.onclick = () => { row.remove(); document.querySelector(`[data-add=${group}]`).focus(); };
+  row.append(fields, remove);
+  $(group).append(row);
+  return row;
+}
+
+const read = box => Object.fromEntries([...box.querySelectorAll("[data-key]")].map(i =>
+  [i.dataset.key, i.type === "number" ? (i.value === "" ? null : Number(i.value)) : i.value]));
+
+function fill(cfg) {
+  $("title").textContent = `Configurar ${cfg.name}`;
+  $("basic").replaceChildren(...BASIC.map(f => field(f, cfg[f[0]])));
+  for (const group of ["peers", "checks", "notify"]) {
+    $(group).replaceChildren();
+    cfg[group].forEach(item => addRow(group, item));
+  }
+}
+
+function say(text, error = false) {
+  $("message").className = error ? "error" : "";
+  $("message").textContent = text;
+}
+
+document.querySelectorAll("[data-add]").forEach(button =>
+  button.onclick = () => addRow(button.dataset.add).querySelector("select, input").focus());
+
+$("form").onsubmit = async event => {
+  event.preventDefault();
+  say("Salvando…");
+  const cfg = read($("basic"));
+  for (const group of ["peers", "checks", "notify"]) cfg[group] = [...$(group).children].map(read);
+  try {
+    const response = await fetch("/api/config", {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(cfg)});
+    const data = await response.json();
+    if (!response.ok) return say(data.error, true);
+    fill(data);
+    say("Salvo. Vale a partir da próxima checagem.");
+  } catch {
+    say("Não salvou: sem contato com este servidor.", true);
+  }
+};
+
+fetch("/api/config").then(r => r.ok ? r.json() : Promise.reject()).then(fill)
+  .catch(() => say("Não consegui carregar a configuração. Recarregue a página.", true));
+</script>
+</body>
+</html>

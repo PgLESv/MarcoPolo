@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pinger</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<style>
+  .server { margin-bottom: 2.75rem; }
+  .server > p { margin: .15rem 0 .75rem; color: var(--soft); }
+  .server.down h2, .down .state, .server > .failing { color: var(--bad); }
+  .server.stale ul { border-color: var(--line); }
+  ul { list-style: none; margin: 0; padding: 0; background: var(--sheet); border-left: 6px solid var(--calm); }
+  .server.down ul, .server.broken ul { border-color: var(--alarm); }
+  li { display: grid; grid-template-columns: 5.5rem minmax(8rem, 1fr) 2fr auto; gap: 1rem; padding: .6rem 1rem; }
+  li + li { border-top: 1px solid var(--line); }
+  li span { overflow-wrap: anywhere; }
+  .name { font-weight: 600; }
+  .detail, .since { color: var(--soft); }
+  @media (max-width: 40rem) {
+    li { grid-template-columns: 5.5rem 1fr; gap: 0 1rem; }
+    .detail, .since { grid-column: 2; }
+  }
+</style>
+</head>
+<body>
+<header class="band" id="band">
+  <div class="wrap">
+    <nav><span id="here">Pinger</span><a href="/config">Configurar</a></nav>
+    <div role="status"><h1 id="headline">Carregando…</h1></div>
+    <p id="note"></p>
+  </div>
+</header>
+<main class="wrap" id="servers"></main>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => Object.assign(document.createElement(tag), {className: cls || "", textContent: text ?? ""});
+const list = new Intl.ListFormat("pt-BR");
+
+function ago(s) {
+  s = Math.max(0, Math.round(s));
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} min`;
+  if (m < 1440) return `${Math.floor(m / 60)} h ${m % 60} min`;
+  return `${Math.floor(m / 1440)} d ${Math.floor(m % 1440 / 60)} h`;
+}
+
+function describe(node, data) {
+  if (node.name === data.node) return "Este servidor" + (node.seen_by.length ? `, visto por ${list.format(node.seen_by)}` : "");
+  if (node.ok === null) return "Aguardando o primeiro contato";
+  if (!node.ok) return `Sem resposta há ${ago(node.last_seen ?? data.time - node.since)}. Abaixo, o último estado conhecido.`;
+  if (!node.seen_by.includes(data.node)) return node.seen_by.length
+    ? `Sem contato direto com ${data.node}, mas visto por ${list.format(node.seen_by)}`
+    : "Aguardando contato";
+  return `Visto por ${list.format(node.seen_by)}, último contato há ${ago(node.last_seen)}`;
+}
+
+function render(data) {
+  const down = data.nodes.filter(n => n.ok === false);
+  const waiting = data.nodes.filter(n => n.ok === null);
+  // Os dados de um servidor fora do ar são antigos: só o próprio servidor conta como problema.
+  const broken = data.nodes.filter(n => n.ok).flatMap(n => n.checks.filter(c => !c.ok).map(c => `${c.name} em ${n.name}`));
+  const mute = data.nodes.flatMap(n => n.failing.map(kind => `aviso por ${kind} de ${n.name}`));
+  const problems = [...down.map(n => n.name), ...broken, ...mute];
+  const headline = problems.length === 0
+    ? waiting.length ? `Aguardando ${list.format(waiting.map(n => n.name))}` : "Tudo funcionando"
+    : problems.length <= 2 ? `${list.format(problems)} fora do ar` : `${problems.length} problemas agora`;
+  $("band").className = "band " + (problems.length ? "alarm" : waiting.length ? "" : "calm");
+  // Só troca o texto quando muda, para leitores de tela não repetirem a cada atualização.
+  if ($("headline").textContent !== headline) $("headline").textContent = headline;
+  document.title = `${headline} | Pinger`;
+  $("here").textContent = `Pinger em ${data.node}`;
+  $("note").textContent = data.nodes.length === 1 ? "Nenhum outro servidor cadastrado: se este cair, ninguém avisa. Adicione um em Configurar." : "";
+
+  $("servers").replaceChildren(...data.nodes.map(node => {
+    const section = el("section", "server");
+    const stale = node.name !== data.node && !node.seen_by.includes(data.node);
+    if (node.ok === false) section.classList.add("down");
+    if (stale) section.classList.add("stale");
+    if (node.checks.some(c => !c.ok)) section.classList.add("broken");
+    section.append(el("h2", "", node.name), el("p", "", describe(node, data)));
+    if (node.failing.length) section.append(el("p", "failing",
+      `Os avisos por ${list.format(node.failing)} não estão saindo. Confira o destino em Configurar e o erro no log.`));
+    const checks = el("ul");
+    for (const c of [...node.checks].sort((a, b) => a.ok - b.ok || a.name.localeCompare(b.name))) {
+      const row = el("li", c.ok || stale ? "" : "down");
+      row.append(el("span", "state", stale ? "Sem dados" : c.ok ? "No ar" : "Caiu"), el("span", "name", c.name),
+        el("span", "detail", c.detail), el("span", "since", `há ${ago(data.time - c.since)}`));
+      checks.append(row);
+    }
+    if (node.checks.length) section.append(checks);
+    return section;
+  }));
+}
+
+async function refresh() {
+  try {
+    const response = await fetch("/api/status", {signal: AbortSignal.timeout(8000)});
+    if (!response.ok) throw new Error(response.status);
+    render(await response.json());
+  } catch {
+    $("band").className = "band alarm";
+    $("headline").textContent = "Sem contato com este servidor";
+    $("note").textContent = "Os dados abaixo podem estar desatualizados. Tentando de novo a cada 10 segundos.";
+  }
+  setTimeout(refresh, 10000);
+}
+refresh();
+</script>
+</body>
+</html>

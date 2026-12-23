@@ -1,0 +1,18 @@
+[Unit]
+Description=Pinger
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+User=pinger
+ExecStart=/usr/bin/python3 -u /opt/pinger/pinger.py /var/lib/pinger
+StateDirectory=pinger
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

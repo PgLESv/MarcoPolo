@@ -1,0 +1,16 @@
+services:
+  pinger:
+    build: .
+    restart: unless-stopped
+    init: true
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+    network_mode: host # enxerga o Tailscale e as portas locais do servidor
+    pid: host # necessário só para a checagem "Programa"
+    environment:
+      TZ: America/Sao_Paulo
+    volumes:
+      - ./data:/data
+      # Necessário só para checar containers. Dá ao Pinger controle total do Docker.
+      - /var/run/docker.sock:/var/run/docker.sock

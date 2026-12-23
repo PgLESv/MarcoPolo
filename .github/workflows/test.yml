@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   unit:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # o 26.04 não oferece o Python 3.9
     timeout-minutes: 5
     strategy:
       matrix:

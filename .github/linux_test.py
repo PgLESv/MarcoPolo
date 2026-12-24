@@ -219,6 +219,13 @@ def tailscale():
         assert Path(f"/tmp/{name}/data/config.json").read_bytes() == before[name]
     print("ok: mesmo IP e mesma configuração depois de atualizar")
 
+    # Sem chave, como no README: o link de login precisa aparecer no log.
+    Path("/tmp/gama").mkdir()
+    shutil.copy("compose.tailscale.yaml", "/tmp/gama/compose.yaml")
+    sh("cd /tmp/gama && docker compose up -d")
+    wait("link de login no log", lambda: "https://login.tailscale.com/a/" in compose("gama", "logs"))
+    sh("cd /tmp/gama && docker compose down")
+
     alerts.clear()
     sh("cd /tmp/beta && docker compose stop")
     wait("queda do beta avisada pelo alfa", lambda: alerted("Servidor beta parou", "alfa"))

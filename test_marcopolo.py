@@ -9,7 +9,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-import pinger
+import marcopolo
 
 HOOK = {"type": "webhook", "url": "http://hook.test"}
 
@@ -27,16 +27,16 @@ class Network(unittest.TestCase):
         self.nodes = {}
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        pinger.log.disabled = True
+        marcopolo.log.disabled = True
 
     def start(self, *names, notify=(HOOK,)):
         for name in names:
             folder = Path(self.tmp.name) / name
             folder.mkdir(exist_ok=True)
             peers = [{"name": n, "url": f"http://{n}"} for n in names if n != name]
-            cfg = {**pinger.default_config(), "name": name, "peers": peers, "notify": list(notify)}
-            pinger.write_json(folder / "config.json", cfg)
-            self.nodes[name] = pinger.Pinger(folder, clock=lambda: self.now)
+            cfg = {**marcopolo.default_config(), "name": name, "peers": peers, "notify": list(notify)}
+            marcopolo.write_json(folder / "config.json", cfg)
+            self.nodes[name] = marcopolo.MarcoPolo(folder, clock=lambda: self.now)
             self.results.setdefault(name, {"web": (True, "ok")})
 
     def run_for(self, seconds):
@@ -44,7 +44,7 @@ class Network(unittest.TestCase):
             self.now += 30
             alive = {n: node for n, node in self.nodes.items() if n not in self.dead}
             for name, node in alive.items():
-                with patch.object(pinger, "run_checks", lambda _, r=self.results[name]: r):
+                with patch.object(marcopolo, "run_checks", lambda _, r=self.results[name]: r):
                     node.check()
             for name, node in alive.items():
                 data = json.loads(json.dumps(node.heartbeat()))
@@ -59,7 +59,7 @@ class Network(unittest.TestCase):
                         raise OSError("sem internet")
                     self.posts.append((name, event["text"]))
 
-                with patch.object(pinger, "send", send):
+                with patch.object(marcopolo, "send", send):
                     node.deliver()
 
     def texts(self):
@@ -139,7 +139,7 @@ class Network(unittest.TestCase):
         self.dead, self.offline = {"s1"}, {"s2"}
         self.run_for(300)
         self.assertEqual(self.posts, [])
-        self.nodes["s2"] = pinger.Pinger(Path(self.tmp.name) / "s2", clock=lambda: self.now)
+        self.nodes["s2"] = marcopolo.MarcoPolo(Path(self.tmp.name) / "s2", clock=lambda: self.now)
         self.offline = set()
         self.run_for(300)
         self.assertEqual(self.posts, [("s2", "Servidor s1 parou de responder")])
@@ -210,7 +210,7 @@ class Network(unittest.TestCase):
         s3.set_checks("s3", {"web": (False, "parado")})
         s2.receive(s3.heartbeat())
         self.now += 90  # s1 cai antes de avisar
-        with patch.object(pinger, "write_json", side_effect=OSError("disco cheio")):
+        with patch.object(marcopolo, "write_json", side_effect=OSError("disco cheio")):
             for _ in range(5):
                 s2.seen["s3"] = self.now
                 try:
@@ -223,8 +223,8 @@ class Network(unittest.TestCase):
         self.start("s1", "s2")
         s2 = self.nodes["s2"]
         for code, still_ours in ((429, True), (500, False)):
-            s2.queue(pinger.channel_key(HOOK), {"text": "x"})
-            with patch.object(pinger, "send", side_effect=HTTPError("http://hook.test", code, "erro", None, None)):
+            s2.queue(marcopolo.channel_key(HOOK), {"text": "x"})
+            with patch.object(marcopolo, "send", side_effect=HTTPError("http://hook.test", code, "erro", None, None)):
                 s2.deliver()
             self.assertEqual(bool(s2.heartbeat()["channels"]), still_ours)
             self.assertTrue(s2.outbox)
@@ -243,23 +243,23 @@ class Network(unittest.TestCase):
     def test_failing_channel_shows_on_every_status(self):
         self.start("s1", "s2")
         s1, s2 = self.nodes["s1"], self.nodes["s2"]
-        s1.queue(pinger.channel_key(HOOK), {"text": "x"})
+        s1.queue(marcopolo.channel_key(HOOK), {"text": "x"})
         for error, expected in ((OSError("fora"), ["webhook"]), (None, [])):
-            with patch.object(pinger, "send", side_effect=error):
+            with patch.object(marcopolo, "send", side_effect=error):
                 s1.deliver()
             s2.receive(s1.heartbeat())
             self.assertEqual(s1.status()["nodes"][0]["failing"], expected)
             self.assertEqual(s2.status()["nodes"][1]["failing"], expected)
 
     def test_config_from_older_version_gets_defaults_but_never_secrets(self):
-        cfg = pinger.default_config()
+        cfg = marcopolo.default_config()
         folder = Path(self.tmp.name)
-        pinger.write_json(folder / "config.json", {"name": "s1", "token": cfg["token"], "password": cfg["password"]})
-        self.assertEqual(pinger.Pinger(folder).cfg["timeout"], cfg["timeout"])
-        pinger.write_json(folder / "config.json", {**cfg, "token": ""})
-        self.assertRaises(ValueError, pinger.Pinger, folder)
-        pinger.write_json(folder / "config.json", {k: v for k, v in cfg.items() if k != "password"})
-        self.assertRaises(ValueError, pinger.Pinger, folder)
+        marcopolo.write_json(folder / "config.json", {"name": "s1", "token": cfg["token"], "password": cfg["password"]})
+        self.assertEqual(marcopolo.MarcoPolo(folder).cfg["timeout"], cfg["timeout"])
+        marcopolo.write_json(folder / "config.json", {**cfg, "token": ""})
+        self.assertRaises(ValueError, marcopolo.MarcoPolo, folder)
+        marcopolo.write_json(folder / "config.json", {k: v for k, v in cfg.items() if k != "password"})
+        self.assertRaises(ValueError, marcopolo.MarcoPolo, folder)
 
     def test_docker_recovery_is_announced(self):
         self.start("s1")
@@ -267,7 +267,7 @@ class Network(unittest.TestCase):
         s1.cfg["checks"] = [{"type": "docker", "name": "docker", "target": "*"}]
         up = {"web": ("running", "Up 1 hour")}
         for answer in ([up], OSError("recusado"), OSError("recusado"), [up]):
-            with patch.object(pinger, "docker_containers", side_effect=answer):
+            with patch.object(marcopolo, "docker_containers", side_effect=answer):
                 s1.check()
         self.assertEqual([event["ok"] for _, event in s1.outbox], [False, True])
 
@@ -280,12 +280,12 @@ class Checks(unittest.TestCase):
             "tarefa": ("exited", "Exited (0) 3 hours ago"),
             "morto": ("exited", "Exited (137) 3 hours ago"),
         }
-        with patch.object(pinger, "docker_containers", lambda: containers):
-            found = pinger.run_checks([{"type": "docker", "name": "tudo", "target": "*"}])
+        with patch.object(marcopolo, "docker_containers", lambda: containers):
+            found = marcopolo.run_checks([{"type": "docker", "name": "tudo", "target": "*"}])
             self.assertEqual({n: ok for n, (ok, _) in found.items()},
                              {"tudo": True, "docker:web": True, "docker:doente": False, "docker:tarefa": True, "docker:morto": False})
             named = [{"type": "docker", "name": n, "target": n} for n in ("web", "tarefa", "sumiu")]
-            self.assertEqual([ok for ok, _ in pinger.run_checks(named).values()], [True, False, False])
+            self.assertEqual([ok for ok, _ in marcopolo.run_checks(named).values()], [True, False, False])
 
     def test_process(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -296,30 +296,30 @@ class Checks(unittest.TestCase):
                 folder.mkdir()
                 (folder / "comm").write_text(comm + "\n")
                 (folder / "cmdline").write_text(argv)
-            with patch.object(pinger, "PROC", Path(tmp)):
-                found = [pinger.check_process(n)[0] for n in
+            with patch.object(marcopolo, "PROC", Path(tmp)):
+                found = [marcopolo.check_process(n)[0] for n in
                          ("bot.py", "nginx", "prometheus-node-exporter", "prometheus-node-agente", "zumbi", "outro")]
             self.assertEqual(found, [True, True, True, False, False, False])
 
     def test_failing_check_does_not_break_the_others(self):
-        found = pinger.run_checks([{"type": "tcp", "name": "a", "target": "127.0.0.1:1"},
+        found = marcopolo.run_checks([{"type": "tcp", "name": "a", "target": "127.0.0.1:1"},
                                    {"type": "http", "name": "b", "target": "http://127.0.0.1:1"}])
         self.assertEqual([found["a"][0], found["b"][0]], [False, False])
 
     def test_email_never_sends_password_without_tls(self):
         event = {"ok": False, "text": "s1 caiu", "by": "s2", "time": 0}
         channel = {"type": "email", "host": "h", "from": "a@x.test", "to": "b@x.test", "user": "u", "password": "p"}
-        with patch.object(pinger.smtplib, "SMTP") as smtp:
+        with patch.object(marcopolo.smtplib, "SMTP") as smtp:
             server = smtp.return_value
-            pinger.send({**channel, "port": 25}, event)
+            marcopolo.send({**channel, "port": 25}, event)
             server.login.assert_not_called()
-            pinger.send({**channel, "port": 587}, event)
+            marcopolo.send({**channel, "port": 587}, event)
             calls = [c[0] for c in server.method_calls]
             self.assertLess(calls.index("starttls"), calls.index("login"))
             self.assertEqual(server.send_message.call_count, 2)
             self.assertTrue(server.starttls.call_args.kwargs["context"].check_hostname)
-        with patch.object(pinger.smtplib, "SMTP_SSL") as smtp:
-            pinger.send({**channel, "port": 465}, event)
+        with patch.object(marcopolo.smtplib, "SMTP_SSL") as smtp:
+            marcopolo.send({**channel, "port": 465}, event)
             self.assertTrue(smtp.call_args.kwargs["context"].check_hostname)
 
 
@@ -327,11 +327,11 @@ class Api(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        pinger.log.disabled = True
-        self.app = pinger.Pinger(tmp.name)
+        marcopolo.log.disabled = True
+        self.app = marcopolo.MarcoPolo(tmp.name)
         self.cfg = {**self.app.cfg, "name": "s2", "peers": [{"name": "s1", "url": "http://s1"}]}
         self.app.save_config(self.cfg)
-        server = ThreadingHTTPServer(("127.0.0.1", 0), pinger.make_handler(self.app))
+        server = ThreadingHTTPServer(("127.0.0.1", 0), marcopolo.make_handler(self.app))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -356,8 +356,8 @@ class Api(unittest.TestCase):
         self.assertEqual(self.call("GET", "/")[0], 200)
 
     def test_config_page_offers_every_type(self):
-        page = (pinger.WEB / "config.html").read_text(encoding="utf-8")
-        for kind in ("docker", *pinger.CHECKS, *pinger.CHANNEL_FIELDS):
+        page = (marcopolo.WEB / "config.html").read_text(encoding="utf-8")
+        for kind in ("docker", *marcopolo.CHECKS, *marcopolo.CHANNEL_FIELDS):
             self.assertIn(f"\n    {kind}: [", page)
 
     def test_config_needs_password(self):

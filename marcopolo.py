@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Pinger: servidores que vigiam uns aos outros pelo Tailscale.
+"""MarcoPolo: servidores que vigiam uns aos outros pelo Tailscale.
 
-Uso: python pinger.py [pasta_de_dados]     (padrão: ./data)
+Uso: python marcopolo.py [pasta_de_dados]     (padrão: ./data)
 """
 import base64
 import hashlib
@@ -27,13 +27,13 @@ from urllib.error import URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-log = logging.getLogger("pinger")
+log = logging.getLogger("marcopolo")
 WEB = Path(__file__).resolve().parent / "web"
 DOCKER_SOCKET = "/var/run/docker.sock"
 PROC = Path("/proc")
 MAX_BODY = 1_000_000
 # O Discord bloqueia o User-Agent padrão do urllib.
-HEADERS = {"User-Agent": "Pinger/1.0", "Content-Type": "application/json"}
+HEADERS = {"User-Agent": "MarcoPolo/1.0", "Content-Type": "application/json"}
 
 
 def clean(value, limit=200):
@@ -313,7 +313,7 @@ def channel_key(channel):
 # ------------------------------------------------------------------------- nó
 
 
-class Pinger:
+class MarcoPolo:
     def __init__(self, folder, clock=time.monotonic):
         self.dir = Path(folder)
         self.dir.mkdir(parents=True, exist_ok=True)
@@ -587,7 +587,7 @@ class Pinger:
         self.loop(lambda: self.cfg["interval"], self.beat)
         self.loop(lambda: 5, self.watch)
         self.loop(lambda: 5, self.deliver)
-        while True:  # no boot, o Tailscale pode subir depois do Pinger
+        while True:  # no boot, o Tailscale pode subir depois do MarcoPolo
             host, port = self.cfg["listen"] or tailscale_ip(self.cfg["peers"]), self.cfg["port"]
             if host:
                 try:
@@ -638,7 +638,7 @@ class Server(ThreadingHTTPServer):
 def make_handler(app):
     class Handler(BaseHTTPRequestHandler):
         timeout = 15
-        server_version = "Pinger"
+        server_version = "MarcoPolo"
 
         def reply(self, status, body, kind="application/json", headers=()):
             if not isinstance(body, bytes):
@@ -684,7 +684,7 @@ def make_handler(app):
                 return True
             if password:
                 time.sleep(1)
-            self.fail(401, "Senha necessária", [("WWW-Authenticate", 'Basic realm="Pinger", charset="UTF-8"')])
+            self.fail(401, "Senha necessária", [("WWW-Authenticate", 'Basic realm="MarcoPolo", charset="UTF-8"')])
             return False
 
         def do_GET(self):
@@ -738,7 +738,7 @@ def make_handler(app):
 def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     try:
-        app = Pinger(sys.argv[1] if len(sys.argv) > 1 else "data")
+        app = MarcoPolo(sys.argv[1] if len(sys.argv) > 1 else "data")
     except ValueError as error:
         sys.exit(f"config.json inválido: {error}")
     try:

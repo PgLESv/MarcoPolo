@@ -1,16 +1,18 @@
+# Uses the network of the server, where Tailscale (or another VPN) is already running.
+# No VPN on the server? Use compose.tailscale.yaml instead.
 services:
-  pinger:
-    build: .
+  marcopolo:
+    image: pglesv/marcopolo:latest
     restart: unless-stopped
     init: true
+    network_mode: host # sees the VPN and the local ports of the server
+    pid: host # only needed by the "Programa" check
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+    volumes:
+      - ./data:/data
+      # Only needed to check containers. Gives MarcoPolo full control of Docker.
+      - /var/run/docker.sock:/var/run/docker.sock
     logging:
       driver: json-file
       options: { max-size: 10m, max-file: "3" }
-    network_mode: host # enxerga o Tailscale e as portas locais do servidor
-    pid: host # necessário só para a checagem "Programa"
-    environment:
-      TZ: America/Sao_Paulo
-    volumes:
-      - ./data:/data
-      # Necessário só para checar containers. Dá ao Pinger controle total do Docker.
-      - /var/run/docker.sock:/var/run/docker.sock

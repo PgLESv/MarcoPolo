@@ -1,12 +1,12 @@
 [Unit]
-Description=Pinger
+Description=MarcoPolo
 After=network-online.target tailscaled.service
 Wants=network-online.target
 
 [Service]
-User=pinger
-ExecStart=/usr/bin/python3 -u /opt/pinger/pinger.py /var/lib/pinger
-StateDirectory=pinger
+User=marcopolo
+ExecStart=/usr/bin/python3 -u /opt/marcopolo/marcopolo.py /var/lib/marcopolo
+StateDirectory=marcopolo
 Restart=always
 RestartSec=5
 NoNewPrivileges=yes

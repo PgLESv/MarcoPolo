@@ -1,0 +1,24 @@
+# Brings its own Tailscale, inside this container only. The server itself never joins the tailnet.
+# Settings go in a .env file next to this one: TS_AUTHKEY, TS_EXTRA_ARGS, TZ (all optional).
+services:
+  marcopolo:
+    image: pglesv/marcopolo:latest
+    restart: unless-stopped
+    init: true
+    cap_add: [NET_ADMIN] # over the container's own network, not the server's
+    devices: [/dev/net/tun]
+    extra_hosts: ["host.docker.internal:host-gateway"] # reaches the ports of the server
+    uts: host # uses the server's name
+    pid: host # only needed by the "Programa" check
+    environment:
+      TAILSCALE: 1
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_EXTRA_ARGS: ${TS_EXTRA_ARGS:-}
+      TZ: ${TZ:-America/Sao_Paulo}
+    volumes:
+      - ./data:/data
+      # Only needed to check containers. Gives MarcoPolo full control of Docker.
+      - /var/run/docker.sock:/var/run/docker.sock
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pinger</title>
+<title>MarcoPolo</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/style.css">
 <style>
@@ -27,7 +27,7 @@
 <body>
 <header class="band" id="band">
   <div class="wrap">
-    <nav><span id="here">Pinger</span><a href="/config">Configurar</a></nav>
+    <nav><span id="here">MarcoPolo</span><a href="/config">Configurar</a></nav>
     <div role="status"><h1 id="headline">Carregando…</h1></div>
     <p id="note"></p>
   </div>
@@ -70,8 +70,8 @@ function render(data) {
   $("band").className = "band " + (problems.length ? "alarm" : waiting.length ? "" : "calm");
   // Só troca o texto quando muda, para leitores de tela não repetirem a cada atualização.
   if ($("headline").textContent !== headline) $("headline").textContent = headline;
-  document.title = `${headline} | Pinger`;
-  $("here").textContent = `Pinger em ${data.node}`;
+  document.title = `${headline} | MarcoPolo`;
+  $("here").textContent = `MarcoPolo em ${data.node}`;
   $("note").textContent = data.nodes.length === 1 ? "Nenhum outro servidor cadastrado: se este cair, ninguém avisa. Adicione um em Configurar." : "";
 
   $("servers").replaceChildren(...data.nodes.map(node => {

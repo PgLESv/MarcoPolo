@@ -17,10 +17,8 @@ Run the same small program on two or more servers. Each one checks its own conta
 
 ```mermaid
 flowchart LR
-    A[Server 1] <-- "heartbeat every 30 s<br>over Tailscale" --> B[Server 2]
-    B <--> C[Server 3, optional]
-    A <--> C
-    A & B & C --> D([Discord, email, webhook])
+    A[Server 1] <--> B[Server 2]
+    A & B --> D([Discord, email or webhook])
 ```
 
 - **No central server.** Every node watches all the others, so there is no single point of failure.

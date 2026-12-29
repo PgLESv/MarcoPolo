@@ -25,7 +25,7 @@ flowchart LR
 - **One alert, not three.** Servers that share a channel agree on who posts. If that one dies, the next takes over.
 - **Nothing gets lost.** Alerts wait on disk while the internet is down and are sent later with the original time.
 - **Status page, settings page and API** on every server.
-- **No dependencies.** Plain Python, or a Docker image for amd64 and arm64.
+- **No dependencies.** Plain Python, or a Docker image for amd64, arm64 and 32-bit ARM (armv7).
 
 > The web pages and the alerts are in Portuguese for now.
 

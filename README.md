@@ -43,45 +43,54 @@ Then [connect the servers](#connect-the-servers) and [test an alert](#test-it).
 
 ### A. Docker with built-in Tailscale
 
-You need Docker with Compose on the server, and a Tailscale account. You do not install Tailscale on the server.
+The server needs no screen, browser or Tailscale of its own. You work in two places:
 
-**1. Prepare your Tailscale account** (once)
+- 🖥️ **Server:** the terminal, usually over SSH.
+- 🌐 **Your computer:** any browser, signed in to your Tailscale account.
 
-Open [Access controls](https://login.tailscale.com/admin/acls), go to the JSON editor and save this. It creates the tag used below and lets the servers reach each other only on the MarcoPolo port.
+**1. 🌐 Your computer: allow the MarcoPolo port** (once)
+
+Open [Access controls](https://login.tailscale.com/admin/acls), go to the JSON editor and save this. Without it, the key in the next step cannot have the tag.
 
 ```json
 {
   "tagOwners": { "tag:marcopolo": ["autogroup:admin"] },
   "grants": [
-    { "src": ["tag:marcopolo", "autogroup:member"], "dst": ["tag:marcopolo"], "ip": ["tcp:8765"] }
+    {
+      "src": ["tag:marcopolo", "autogroup:member", "autogroup:shared"],
+      "dst": ["tag:marcopolo"],
+      "ip": ["tcp:8765"]
+    }
   ]
 }
 ```
 
+The servers, your own devices and the people you [share a server with](#a-server-that-belongs-to-someone-else) can reach MarcoPolo, and nothing else on the servers.
+
 > [!WARNING]
 > This replaces the default rule, which lets every device reach every other one. If you already use Tailscale, merge it with your own rules instead.
 
-**2. Create one key for each server**
+**2. 🌐 Your computer: create one key for each server**
 
 Open [Settings > Keys](https://login.tailscale.com/admin/settings/keys) and select **Generate auth key**:
 
 | Setting | Value | Why |
 |---|---|---|
-| Reusable | off | each key works for one server only |
+| Reusable | off | each key works **once**, so every server needs its own |
 | Ephemeral | off | otherwise the server is removed from your network when it goes offline |
 | Tags | `tag:marcopolo` | applies the rule above, and the login never expires |
 
-Copy the key right away, because it is shown only once.
+Copy the key right away, because it is shown only once. The key replaces the login: nobody signs in on the server.
 
-**3. Start MarcoPolo on the server**
+**3. 🖥️ Server: start MarcoPolo**
 
 ```sh
-mkdir marcopolo && cd marcopolo
+mkdir -p ~/marcopolo && cd ~/marcopolo
 curl -fsSL -o compose.yaml https://raw.githubusercontent.com/PgLESv/MarcoPolo/main/compose.tailscale.yaml
 nano .env
 ```
 
-Put this in the `.env` file, with your key:
+Put these two lines in the file, with your key. Save with Ctrl+O and Enter, and leave with Ctrl+X.
 
 ```ini
 TS_AUTHKEY=tskey-auth-...
@@ -93,31 +102,18 @@ chmod 600 .env
 docker compose up -d
 ```
 
-**4. Get the address and the password**
+**4. 🖥️ Server: check that it joined**
 
-Wait about 15 seconds, then:
+Wait about 30 seconds, then:
 
 ```sh
 docker compose exec marcopolo tailscale ip -4
-sudo grep password data/config.json
+sudo grep -E '"(name|password)"' data/config.json
 ```
 
-In [Machines](https://login.tailscale.com/admin/machines) you should now see `marcopolo-` plus the name of the server, with the tag.
+Write down the `100.x.y.z` address, the name and the password. The server must also be in [Machines](https://login.tailscale.com/admin/machines) as `marcopolo-` plus its name. If it is not, see [The server is not in Machines](#the-server-is-not-in-machines) before going on.
 
 Repeat steps 2 to 4 on the other servers, then [connect them](#connect-the-servers).
-
-<details>
-<summary>Prefer a login link to a key?</summary>
-
-Leave `TS_AUTHKEY` empty and look for the link in the log:
-
-```sh
-docker compose logs | grep login.tailscale.com
-```
-
-Open it with **your** account. The container joins the network of whoever approves it.
-
-</details>
 
 ### B. Docker, with Tailscale on the server
 
@@ -165,40 +161,85 @@ python3 marcopolo.py
 
 ### Connect the servers
 
-The pages open only from a device on the same Tailscale network. [Install Tailscale](https://tailscale.com/download) on your computer or phone, sign in with the same account, and open `http://100.x.y.z:8765/config` for each server. Any user name works; the password is the one you printed.
-
 Each server has to know the others. With two servers, for example:
 
-| Field | On `home` (100.64.0.1) | On `cloud` (100.64.0.2) |
+| Setting | On `home` (100.64.0.1) | On `cloud` (100.64.0.2) |
 |---|---|---|
-| **Nome** (name) | `home` | `cloud` |
-| **Token da rede** (network token) | copy this one | paste it here |
-| **Outros servidores** (other servers): Nome | `cloud` | `home` |
-| **Outros servidores**: Endereço (address) | `http://100.64.0.2:8765` | `http://100.64.0.1:8765` |
+| Name | `home` | `cloud` |
+| Network token | copy this one | paste it here |
+| Other servers: name | `cloud` | `home` |
+| Other servers: address | `http://100.64.0.2:8765` | `http://100.64.0.1:8765` |
 
-Then choose what to check under **O que checar aqui** and where to post under **Onde avisar**, and save with **Salvar**.
+A third server works the same way: it lists the other two, and they list it. You can do this in the browser or in the terminal.
 
-For Discord, create the webhook in the channel settings, under Integrations, and paste its URL. Use the same one on every server: only one of them posts each alert.
+#### 🌐 In the browser of your computer
 
-A third server works the same way: it lists the other two, and they list it.
+The server has no screen, so open its page from another device:
+
+1. [Install Tailscale](https://tailscale.com/download) on your computer or phone and sign in with the account that created the keys.
+2. Open `http://100.x.y.z:8765/config`, with the address from step 4. Any user name works; the password is the one you wrote down.
+3. Fill in **Nome** (name), **Token da rede** (network token) and **Outros servidores** (other servers).
+4. Choose what to check under **O que checar aqui** and where to post under **Onde avisar**, then select **Salvar** (save).
+
+Do the same for each server.
+
+#### 🖥️ Only in the terminal
+
+Everything on that page is in `data/config.json` (`/var/lib/marcopolo/config.json` with systemd). Open it with `sudo nano data/config.json` and change these fields, keeping the others as they are:
+
+```json
+{
+  "name": "home",
+  "token": "the same on every server",
+  "peers": [
+    { "name": "cloud", "url": "http://100.64.0.2:8765" }
+  ],
+  "checks": [
+    { "type": "tcp", "name": "internet", "target": "1.1.1.1:443" },
+    { "type": "docker", "name": "jellyfin", "target": "jellyfin" }
+  ],
+  "notify": [
+    { "type": "discord", "url": "https://discord.com/api/webhooks/..." }
+  ]
+}
+```
+
+Then restart and look at the result:
+
+```sh
+docker compose restart
+docker compose logs --tail 20 marcopolo
+```
+
+If a value is wrong, the log says which one.
+
+For Discord, create the webhook in the channel settings, under Integrations. Use the same one on every server: only one of them posts each alert.
 
 ### Test it
 
-1. Open `http://100.x.y.z:8765/` on any server. It should say **Tudo funcionando** (everything is working) and list all of them.
-2. Stop a container you are checking and do not need. The alert arrives within about 2 minutes, and another one when you start it again.
-3. Stop MarcoPolo on one server with `docker compose stop`. The other one reports it after about 90 seconds. Start it again with `docker compose start`.
+1. 🌐 Open `http://100.x.y.z:8765/` of any server. It should say **Tudo funcionando** (everything is working) and list all of them.
+2. 🖥️ Stop a container you are checking and do not need. The alert arrives within about 2 minutes, and another one when you start it again.
+3. 🖥️ Run `docker compose stop` on one server. The other one reports it after about 90 seconds. Bring it back with `docker compose start`.
 
-### Watching a machine that belongs to someone else
+### A server that belongs to someone else
 
-You and a friend can watch each other's machines, even if theirs already uses Tailscale with another account. With option A, only the container joins **your** network. Their own Tailscale keeps working as before.
+You and a friend can watch each other's servers, even if theirs already uses Tailscale with another account. Only the MarcoPolo container joins **your** network. Their own Tailscale keeps working, and they do not sign in, sign out or run `tailscale up`.
 
-1. You do steps 1 and 2 of option A, and send them a key in private.
-2. They do steps 3 and 4 on their machine, and send you the address and the password.
-3. You connect both servers from your computer.
+| | Who | What |
+|---|---|---|
+| 1 | You 🌐 | Do steps 1 and 2 of option A and send them a **new** key in private, not the one you used. |
+| 2 | Friend 🖥️ | Does steps 3 and 4 on their server and sends you the address, the name and the password. |
+| 3 | You 🌐 | Check that their server is in **your** [Machines](https://login.tailscale.com/admin/machines), then connect the two servers. |
 
-They cannot open the pages, because their computer is not on your network. To allow it, add `"autogroup:shared"` to `src` in the rule and use **Share** on the machine, in [Machines](https://login.tailscale.com/admin/machines).
+**To let your friend open the pages of their server**, share it with their account:
 
-Both sides see the status of all servers, including the names of the services. Alert channels and page passwords are not sent to the other servers. Prefer a machine that stays on: each time it sleeps, you get an alert, and nobody is watching yours.
+1. You 🌐: in Machines, open the menu of **their** `marcopolo-...` server, select **Share** and send them the link.
+2. Friend 🌐: opens the link on their own computer and accepts it with their usual Tailscale account.
+3. Friend 🌐: copies the address shown in **their** Tailscale, which can be different from yours, and opens `http://ADDRESS:8765/config`.
+
+Between the servers, keep using the addresses from **your** panel.
+
+Both sides see the status of all servers, including the names of the services. Alert channels and page passwords are not sent to the other servers. Prefer a server that stays on: each time it sleeps, you get an alert, and nobody is watching yours.
 
 ## Tailscale in detail
 
@@ -231,16 +272,37 @@ Machines with a tag do not expire. The others are logged out after 180 days, and
 
 ### If something does not work
 
-Start with the log: `docker compose logs --tail 50 marcopolo`.
+#### The server is not in Machines
+
+The container has not joined your network yet. On the server, in the folder of `compose.yaml`:
+
+```sh
+docker compose ps
+docker compose exec marcopolo sh -c 'echo "key length: ${#TS_AUTHKEY}"'
+docker compose exec marcopolo tailscale status
+docker compose logs --tail 200 marcopolo | grep -iE 'invalid|not permitted|expired|/dev/net/tun'
+```
 
 | What you see | What to do |
 |---|---|
-| The server is not in Machines | The key was already used or has expired. Create another, change `.env` and run `docker compose up -d`. |
+| `ps` is empty or says `Restarting` | Run `docker compose up -d` and read the error. |
+| `key length: 0` | The file must be called `.env` and be next to `compose.yaml`. |
+| An invalid or expired key | It was already used, maybe on another server. Create a new one, change `.env` and run `docker compose up -d`. |
 | `requested tags ... are invalid or not permitted` | Save the rule from option A, step 1, and check that the key has the tag. |
-| `Tailscale não encontrado` keeps repeating | The container has not joined yet. Look for a login link or an error just before it. |
-| The page does not open | Turn on Tailscale on your computer, with the same account as the servers. |
+| `/dev/net/tun` in the error | Run `sudo modprobe tun` and try again. Some cheap VPS types (LXC, OpenVZ) do not offer it: ask the provider to enable TUN, or use option B. |
+| `tailscale status` shows an address, but not in your panel | Someone opened a login link with another account. Put a new key in `.env` and run the commands below. |
+
+```sh
+docker compose exec marcopolo tailscale logout
+docker compose up -d --force-recreate
+```
+
+#### Other problems
+
+| What you see | What to do |
+|---|---|
+| The page does not open | Turn on Tailscale on your computer, with the account that owns the servers or the one they were shared with. Check that the rule from step 1 was saved. |
 | `Aguardando o primeiro contato` (waiting for the first contact) | Look for `Heartbeat para ... falhou` in the log of the **other** server: 401 means a different token, 403 means its name is not registered here, and a timeout means a wrong address or a blocked port. |
-| The container does not start and mentions `/dev/net/tun` | Some cheap VPS types (LXC, OpenVZ) do not offer it. Ask the provider to enable TUN, or use option B. |
 
 ### Without Tailscale
 
